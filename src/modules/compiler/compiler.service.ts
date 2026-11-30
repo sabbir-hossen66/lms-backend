@@ -7,8 +7,8 @@ interface CompilerConfig {
 }
 
 const LANGUAGE_COMPILER_MAP: Record<string, CompilerConfig> = {
-  c: { compiler: 'gcc-13.2.0-c' },
-  cpp: { compiler: 'gcc-13.2.0' },
+  c: { compiler: 'gcc-13.2.0-c', options: '-O2' },
+  cpp: { compiler: 'gcc-13.2.0', options: '-std=c++20 -O2' },
   python: { compiler: 'cpython-3.10.22' },
   rust: { compiler: 'rust-1.98.1' },
   javascript: { compiler: 'nodejs-20.17.0' },
@@ -104,10 +104,17 @@ export class CompilerService {
 
     // 2. Wandbox Fallback Path
     try {
+      const cleanStdin =
+        typeof dto.stdin === 'string' && dto.stdin.length > 0
+          ? dto.stdin.endsWith('\n')
+            ? dto.stdin
+            : dto.stdin + '\n'
+          : '';
+
       const payload: Record<string, any> = {
         compiler: config.compiler,
         code: dto.code,
-        stdin: dto.stdin || '',
+        stdin: cleanStdin,
       };
 
       if (config.options) {
@@ -120,7 +127,12 @@ export class CompilerService {
 
       const response = await fetch('https://wandbox.org/api/compile.json', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Connection: 'keep-alive',
+        },
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
@@ -134,7 +146,7 @@ export class CompilerService {
       const data = await response.json();
       const executionTimeMs = Date.now() - startTime;
 
-      const programOutput = data.program_output || '';
+      const programOutput = data.program_output || data.program_message || '';
       const programError = data.program_error || '';
       const compilerError = data.compiler_error || '';
       const compilerOutput = data.compiler_output || '';
