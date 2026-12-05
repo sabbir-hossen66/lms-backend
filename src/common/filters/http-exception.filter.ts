@@ -34,7 +34,27 @@ export class HttpExceptionFilter implements ExceptionFilter {
       }
     } else if (exception instanceof Error) {
       this.logger.error(`Unhandled Exception: ${exception.message}`, exception.stack);
-      message = 'An unexpected error occurred';
+
+      const errCode = (exception as any)?.code;
+      if (exception.name === 'MulterError') {
+        if (errCode === 'LIMIT_FILE_SIZE') {
+          status = HttpStatus.PAYLOAD_TOO_LARGE;
+          error = 'PayloadTooLarge';
+          message = 'File size exceeds the maximum allowed upload limit.';
+        } else {
+          status = HttpStatus.BAD_REQUEST;
+          error = 'UploadError';
+          message = exception.message || 'File upload failed.';
+        }
+      } else if (errCode === 'ENOSPC') {
+        message = 'Server storage is full (ENOSPC). Please free space or use YouTube/URL option.';
+      } else if (exception.message?.toLowerCase().includes('unexpected end of form')) {
+        status = HttpStatus.BAD_REQUEST;
+        error = 'UploadInterrupted';
+        message = 'Upload connection was interrupted before completion. Please try again.';
+      } else {
+        message = 'An unexpected error occurred';
+      }
     } else {
       this.logger.error('Unknown exception caught', JSON.stringify(exception));
     }

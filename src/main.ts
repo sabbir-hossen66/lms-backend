@@ -110,7 +110,10 @@ async function bootstrap() {
     logger.log(`Swagger documentation available at http://localhost:${port}/api/docs`);
   }
 
-  await app.listen(port, '0.0.0.0');
+  const server = await app.listen(port, '0.0.0.0');
+  // Allow long-running video uploads (10 minutes) without premature socket timeout
+  server.requestTimeout = 10 * 60 * 1000;
+  server.headersTimeout = 65 * 1000;
   logger.log(`Backend server successfully running on port ${port} (0.0.0.0)`);
 }
 

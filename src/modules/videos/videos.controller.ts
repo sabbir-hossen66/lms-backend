@@ -16,14 +16,16 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Response } from 'express';
-import { diskStorage } from 'multer';
+import { diskStorage, memoryStorage } from 'multer';
 import * as path from 'path';
 import * as fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { VideosService } from './videos.service';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { UpdateVideoDto } from './dto/update-video.dto';
+import { UploadChunkDto } from './dto/upload-chunk.dto';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -50,7 +52,8 @@ export class VideosController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: (req, file, cb) => {
-          const dest = path.resolve(process.cwd(), 'uploads', 'videos');
+          const baseDir = process.env.STORAGE_LOCAL_DIR || './uploads';
+          const dest = path.resolve(process.cwd(), baseDir, 'videos');
           if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
           cb(null, dest);
         },
@@ -86,6 +89,72 @@ export class VideosController {
       fileSize: file.size,
       mimeType: file.mimetype || 'video/mp4',
       duration: 0,
+    };
+  }
+
+  @Roles(Role.ADMIN)
+  @SkipThrottle()
+  @Post('upload-chunk')
+  @ApiOperation({ summary: 'Admin upload video file in chunks (bypasses proxy timeouts)' })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: 15 * 1024 * 1024 }, // Max 15MB per chunk
+    }),
+  )
+  async uploadVideoChunk(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() dto: UploadChunkDto,
+  ) {
+    if (!file || !file.buffer) {
+      throw new BadRequestException('No chunk data provided');
+    }
+
+    const ext = path.extname(dto.originalName).toLowerCase() || '.mp4';
+    const allowedExts = ['.mp4', '.webm', '.mov', '.mkv', '.m4v', '.avi'];
+    if (!allowedExts.includes(ext)) {
+      throw new BadRequestException(
+        `Unsupported format: ${ext}. Supported: mp4, webm, mov, mkv`,
+      );
+    }
+
+    const safeUploadId = dto.uploadId.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeUploadId) {
+      throw new BadRequestException('Invalid uploadId');
+    }
+
+    const baseDir = process.env.STORAGE_LOCAL_DIR || './uploads';
+    const videosDir = path.resolve(process.cwd(), baseDir, 'videos');
+    if (!fs.existsSync(videosDir)) {
+      await fs.promises.mkdir(videosDir, { recursive: true });
+    }
+
+    const tempPath = path.join(videosDir, `.tmp-${safeUploadId}${ext}`);
+    if (dto.chunkIndex === 0) {
+      await fs.promises.writeFile(tempPath, file.buffer);
+    } else {
+      await fs.promises.appendFile(tempPath, file.buffer);
+    }
+
+    if (dto.chunkIndex >= dto.totalChunks - 1) {
+      const finalFilename = `${uuidv4()}${ext}`;
+      const finalPath = path.join(videosDir, finalFilename);
+      await fs.promises.rename(tempPath, finalPath);
+      const stat = await fs.promises.stat(finalPath);
+
+      return {
+        completed: true,
+        storageKey: `videos/${finalFilename}`,
+        fileSize: stat.size,
+        mimeType: dto.mimeType || 'video/mp4',
+        duration: 0,
+      };
+    }
+
+    return {
+      completed: false,
+      chunkIndex: dto.chunkIndex,
     };
   }
 
