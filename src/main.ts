@@ -38,9 +38,9 @@ async function bootstrap() {
     '/uploads/thumbnails',
     express.static(path.join(process.cwd(), 'uploads', 'thumbnails')),
     (req: express.Request, res: express.Response, next: express.NextFunction) => {
-      // If local dev missing the thumbnail, redirect to Railway production
+      // If local dev missing the thumbnail, redirect to Render production
       if (!isProduction && req.path) {
-        return res.redirect(`https://lms-backend-production-40b7da73.up.railway.app/uploads/thumbnails${req.path}`);
+        return res.redirect(`https://lms-backend-h7qx.onrender.com/uploads/thumbnails${req.path}`);
       }
       next();
     },
