@@ -169,10 +169,12 @@ export class VideosController {
   )
   async uploadThumbnail(@UploadedFile() file: UploadedFileInput) {
     FileSecurityUtil.validateImageUpload(file);
-    const meta = await this.storageService.saveFile(file, 'thumbnails');
+    // Encode as Data URL so thumbnails persist in PostgreSQL across Render restarts
+    const mimeType = file.mimetype || 'image/png';
+    const dataUrl = `data:${mimeType};base64,${file.buffer.toString('base64')}`;
     return {
-      thumbnailUrl: `/uploads/${meta.storageKey}`,
-      storageKey: meta.storageKey,
+      thumbnailUrl: dataUrl,
+      storageKey: dataUrl,
     };
   }
 

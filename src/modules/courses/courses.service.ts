@@ -105,6 +105,7 @@ export class CoursesService {
             moduleName: true,
             order: true,
             duration: true,
+            storageKey: true,
             createdAt: true,
           },
         },
@@ -152,12 +153,18 @@ export class CoursesService {
       }
     }
 
-    // Attach locked state and progress
-    const videosWithAccess = course.videos.map((v, idx) => ({
-      ...v,
-      isLocked: !isEnrolled && idx > 0 && !v.isFreePreview,
-      progress: userProgressMap[v.id] || null,
-    }));
+    // Attach locked state, external stream URL (when unlocked), and progress
+    const videosWithAccess = course.videos.map((v, idx) => {
+      const isLocked = !isEnrolled && idx > 0 && !v.isFreePreview;
+      const isExternal =
+        v.storageKey?.startsWith('http://') || v.storageKey?.startsWith('https://');
+      return {
+        ...v,
+        storageKey: !isLocked && isExternal ? v.storageKey : undefined,
+        isLocked,
+        progress: userProgressMap[v.id] || null,
+      };
+    });
 
     return {
       ...course,
